@@ -1,0 +1,85 @@
+name: Vietnam AI ordinal CFA-SEM reproduction
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "R/**"
+      - ".github/workflows/r-ordinal-reproduction.yml"
+  workflow_dispatch:
+    inputs:
+      mendeley_file_url:
+        description: "Direct HTTPS download URL for the exact Data (20260522)_FINAL.xlsx file"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce-ordinal-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up R 4.6.2
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "4.6.2"
+          use-public-rspm: true
+
+      - name: Download and verify the public Mendeley workbook
+        env:
+          INPUT_URL: \${{ inputs.mendeley_file_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tea-input" "$RUNNER_TEMP/tea-output"
+          DATA_URL="$INPUT_URL"
+          if [ -z "$DATA_URL" ]; then
+            DATA_URL="https://api.data.mendeley.com/datasets/g8j96ynx9j/zip/file_downloaded?version=1"
+          fi
+          case "$DATA_URL" in
+            https://*) ;;
+            *) echo "Only HTTPS source URLs are accepted." >&2; exit 1 ;;
+          esac
+          curl --fail --location --retry 3 --max-time 240 \
+            "$DATA_URL" --output "$RUNNER_TEMP/source_download"
+          if unzip -t "$RUNNER_TEMP/source_download" >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/source-unpacked"
+            unzip -q "$RUNNER_TEMP/source_download" -d "$RUNNER_TEMP/source-unpacked"
+            WORKBOOK="$(find "$RUNNER_TEMP/source-unpacked" -type f -name 'Data (20260522)_FINAL.xlsx' -print -quit)"
+          else
+            WORKBOOK="$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx"
+            cp "$RUNNER_TEMP/source_download" "$WORKBOOK"
+          fi
+          if [ -z "\${WORKBOOK:-}" ] || [ ! -f "$WORKBOOK" ]; then
+            echo "Could not locate Data (20260522)_FINAL.xlsx in the Mendeley download." >&2
+            exit 1
+          fi
+          echo "a8d9b22c631f0570cc68f8ce3f468457b726af9a8c6d92637efc17726d4de898  $WORKBOOK" | sha256sum --check
+          cp "$WORKBOOK" "$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx"
+
+      - name: Install pinned R packages
+        run: |
+          set -euo pipefail
+          Rscript --vanilla R/install_pinned_packages.R 2>&1 | tee "$RUNNER_TEMP/r-package-install.log"
+
+      - name: Run ordinal CFA and both SEM optimizers
+        run: |
+          set -euo pipefail
+          Rscript --vanilla R/reproduce_vietnam_ai_ordinal_models.R \
+            "$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx" \
+            "$RUNNER_TEMP/tea-output" 2>&1 | tee "$RUNNER_TEMP/tea-output/reproduction_console.log"
+
+      - name: Upload complete outputs and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vietnam-ai-ordinal-rerun-\${{ github.run_id }}
+          path: |
+            \${{ runner.temp }}/tea-output/
+            \${{ runner.temp }}/r-package-install.log
+          if-no-files-found: warn
+          retention-days: 90
