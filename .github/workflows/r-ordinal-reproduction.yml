@@ -6,15 +6,18 @@ on:
     paths:
       - "R/**"
       - ".github/workflows/r-ordinal-reproduction.yml"
+      - "data/Data (20260522)_FINAL.xlsx"
+      - "data/ATTRIBUTION.md"
+      - "data/SHA256SUMS.txt"
   workflow_dispatch:
     inputs:
       mendeley_file_url:
-        description: "Optional direct HTTPS URL for the exact published Mendeley workbook or ZIP"
+        description: "Optional direct HTTPS URL if the workbook has not yet been uploaded to data/"
         required: false
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   reproduce-ordinal-model:
@@ -23,8 +26,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          persist-credentials: true
 
       - name: Set up R 4.6.2
         uses: r-lib/actions/setup-r@v2
@@ -32,97 +33,40 @@ jobs:
           r-version: "4.6.2"
           use-public-rspm: true
 
-      - name: Retrieve published Mendeley V1 source workbook
+      - name: Locate and verify published Mendeley V1 workbook
         env:
           INPUT_URL: ${{ github.event.inputs.mendeley_file_url }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/tea-input" "$RUNNER_TEMP/tea-output" data
-          DATA_URL="${INPUT_URL:-}"
-          if [ -z "$DATA_URL" ]; then
-            META="$RUNNER_TEMP/mendeley_files.json"
-            STATUS="$(curl --silent --show-error --location \
-              --output "$META" --write-out '%{http_code}' \
-              -H 'Accept: application/json' \
-              'https://api.data.mendeley.com/datasets/publics/g8j96ynx9j/files?version=1')"
-            echo "Mendeley public-file metadata HTTP status: $STATUS"
-            if [ "$STATUS" != "200" ]; then
-              echo "Mendeley public-file metadata endpoint did not return HTTP 200." >&2
-              cat "$META" >&2 || true
-              echo "Use workflow_dispatch with the direct HTTPS file URL from the Mendeley download page." >&2
-              exit 1
+          mkdir -p "$RUNNER_TEMP/tea-input" "$RUNNER_TEMP/tea-output"
+          LOCAL="data/Data (20260522)_FINAL.xlsx"
+          if [ -f "$LOCAL" ]; then
+            WORKBOOK="$LOCAL"
+          elif [ -n "${INPUT_URL:-}" ]; then
+            case "$INPUT_URL" in
+              https://*) ;;
+              *) echo "Only HTTPS source URLs are accepted." >&2; exit 1 ;;
+            esac
+            curl --fail --location --retry 3 --max-time 240 "$INPUT_URL" --output "$RUNNER_TEMP/source_download"
+            if unzip -t "$RUNNER_TEMP/source_download" >/dev/null 2>&1; then
+              mkdir -p "$RUNNER_TEMP/source-unpacked"
+              unzip -q "$RUNNER_TEMP/source_download" -d "$RUNNER_TEMP/source-unpacked"
+              WORKBOOK="$(find "$RUNNER_TEMP/source-unpacked" -type f -name 'Data (20260522)_FINAL.xlsx' -print -quit)"
+            else
+              WORKBOOK="$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx"
+              cp "$RUNNER_TEMP/source_download" "$WORKBOOK"
             fi
-            jq . "$META"
-            FILE_OBJECT="$(jq -c '
-              if type=="array" then .[]
-              elif has("results") then .results[]
-              else empty end
-              | select((.filename // .name // "") == "Data (20260522)_FINAL.xlsx")
-            ' "$META" | head -n 1)"
-            if [ -z "$FILE_OBJECT" ]; then
-              echo "Mendeley V1 metadata did not expose the expected workbook filename." >&2
-              exit 1
-            fi
-            DATA_URL="$(printf '%s' "$FILE_OBJECT" | jq -r '.content_details.download_url // .download_url // empty')"
-            FILE_ID="$(printf '%s' "$FILE_OBJECT" | jq -r '.id // empty')"
-            if [ -z "$DATA_URL" ] && [ -n "$FILE_ID" ]; then
-              DATA_URL="https://api.data.mendeley.com/datasets/g8j96ynx9j/files/$FILE_ID/file_downloaded?version=1"
-            fi
-            if [ -z "$DATA_URL" ]; then
-              echo "Mendeley metadata did not provide a usable public download URL." >&2
-              printf '%s\n' "$FILE_OBJECT" >&2
-              exit 1
-            fi
-          fi
-          case "$DATA_URL" in
-            https://*) ;;
-            *) echo "Only HTTPS source URLs are accepted." >&2; exit 1 ;;
-          esac
-          curl --fail --location --retry 3 --max-time 240 \
-            "$DATA_URL" --output "$RUNNER_TEMP/source_download"
-          if unzip -t "$RUNNER_TEMP/source_download" >/dev/null 2>&1; then
-            mkdir -p "$RUNNER_TEMP/source-unpacked"
-            unzip -q "$RUNNER_TEMP/source_download" -d "$RUNNER_TEMP/source-unpacked"
-            WORKBOOK="$(find "$RUNNER_TEMP/source-unpacked" -type f -name 'Data (20260522)_FINAL.xlsx' -print -quit)"
           else
-            WORKBOOK="$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx"
-            cp "$RUNNER_TEMP/source_download" "$WORKBOOK"
+            echo "Source workbook is not in data/. Upload the exact Mendeley V1 workbook to data/Data (20260522)_FINAL.xlsx or provide a direct HTTPS file URL." >&2
+            exit 1
           fi
           if [ -z "${WORKBOOK:-}" ] || [ ! -f "$WORKBOOK" ]; then
-            echo "Could not locate Data (20260522)_FINAL.xlsx in the Mendeley download." >&2
+            echo "Could not locate Data (20260522)_FINAL.xlsx." >&2
             exit 1
           fi
           echo "a8d9b22c631f0570cc68f8ce3f468457b726af9a8c6d92637efc17726d4de898  $WORKBOOK" | sha256sum --check
           cp "$WORKBOOK" "$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx"
-          cp "$WORKBOOK" "data/Data (20260522)_FINAL.xlsx"
-          cat > data/ATTRIBUTION.md <<'EOF'
-          # Source-data attribution
-
-          This unmodified workbook is redistributed under the licence displayed on its source record.
-
-          **Title:** AI affordances, human-AI trust, and behavioral intentions among Gen Z users  
-          **Creator/contributor:** Marco Fabio Benaglia  
-          **Source:** Mendeley Data, Version 1  
-          **DOI:** https://doi.org/10.17632/g8j96ynx9j.1  
-          **Landing page:** https://data.mendeley.com/datasets/g8j96ynx9j/1  
-          **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0)  
-          **Licence text:** https://creativecommons.org/licenses/by/4.0/
-
-          The workbook is included without alteration. Its source SHA-256 is
-          `a8d9b22c631f0570cc68f8ce3f468457b726af9a8c6d92637efc17726d4de898`.
-
-          Suggested citation: Benaglia, M. F. (2026). *AI affordances, human-AI trust, and behavioral intentions among Gen Z users* (Version 1) [Data set]. Mendeley Data. https://doi.org/10.17632/g8j96ynx9j.1
-
-          The associated analysis in this repository is a secondary reanalysis. It must not be described as the original dataset creator's analysis.
-          EOF
-          sha256sum data/"Data (20260522)_FINAL.xlsx" > data/SHA256SUMS.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/"Data (20260522)_FINAL.xlsx" data/ATTRIBUTION.md data/SHA256SUMS.txt
-          if ! git diff --cached --quiet; then
-            git commit -m "Add attributed CC BY 4.0 Vietnam AI source workbook"
-            git push origin HEAD:main
-          fi
+          sha256sum "$RUNNER_TEMP/tea-input/Data (20260522)_FINAL.xlsx"
 
       - name: Install pinned R packages
         run: |
