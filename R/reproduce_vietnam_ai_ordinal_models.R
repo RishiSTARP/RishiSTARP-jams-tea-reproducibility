@@ -156,10 +156,16 @@ write_csv(alpha,"AI_Cronbach_Alpha.csv")
 # HTMT/HTMT2 diagnostics are retained as returned by semTools; failures are logged.
 htmt1 <- capture_fit(function() semTools::htmt(model8,data=dat,ordered=items))
 htmt2 <- capture_fit(function() semTools::htmt(model8,data=dat,ordered=items,htmt2=TRUE))
-if (is.na(htmt1$error)) write_csv(as.data.frame(as.table(as.matrix(htmt1$object))),"AI_HTMT.csv")
-else writeLines(htmt1$error,file.path(out,"AI_HTMT_ERROR.txt"))
-if (is.na(htmt2$error)) write_csv(as.data.frame(as.table(as.matrix(htmt2$object))),"AI_HTMT2.csv")
-else writeLines(htmt2$error,file.path(out,"AI_HTMT2_ERROR.txt"))
+if (is.na(htmt1$error)) {
+  write_csv(as.data.frame(as.table(as.matrix(htmt1$object))),"AI_HTMT.csv")
+} else {
+  writeLines(htmt1$error,file.path(out,"AI_HTMT_ERROR.txt"))
+}
+if (is.na(htmt2$error)) {
+  write_csv(as.data.frame(as.table(as.matrix(htmt2$object))),"AI_HTMT2.csv")
+} else {
+  writeLines(htmt2$error,file.path(out,"AI_HTMT2_ERROR.txt"))
+}
 
 sem_model <- paste0(model8,"
  CognitiveAITrust ~ ContentRelevance + Personalization + PerceivedTransparency + PrivacyConcern + AILiteracy
