@@ -127,7 +127,7 @@ fit_cfa <- function(model,label) {
   if (!conv || !isTRUE(post)) stop(label," failed convergence/post-check; inspect outputs before reporting.")
   std <- lavaan::standardizedSolution(fit,type="std.all",ci=TRUE)
   load <- std[std$op=="=~",,drop=FALSE]
-  crave <- do.call(rbind,lapply(split(load$std.all,load$lhs),function(lam) {
+  crave <- do.call(rbind,lapply(split(load$est.std,load$lhs),function(lam) {
     sumlam2 <- sum(lam)^2
     data.frame(CR=sumlam2/(sumlam2+sum(1-lam^2)),AVE=mean(lam^2))
   }))
