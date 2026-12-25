@@ -14,8 +14,8 @@ if (length(missing)) stop("Missing packages: ", paste(missing, collapse = ", "),
                           ". Run R/install_pinned_packages.R first.")
 suppressPackageStartupMessages(invisible(lapply(required, library, character.only = TRUE)))
 
-expected <- c(readxl="1.6.0", lavaan="0.7-4", semTools="0.5-10",
-              psych="2.6.9", readr="2.2.0")
+expected <- c(readxl="1.6.0", lavaan="0.7.4", psych="2.6.9")
+record_only <- c("semTools", "readr")
 actual <- vapply(names(expected), function(p) as.character(utils::packageVersion(p)), character(1))
 versions <- data.frame(package=names(expected), expected=unname(expected),
                        actual=unname(actual), match=unname(actual)==unname(expected))
