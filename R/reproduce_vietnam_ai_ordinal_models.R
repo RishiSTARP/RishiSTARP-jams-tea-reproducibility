@@ -154,7 +154,7 @@ alpha <- do.call(rbind,lapply(names(constructs),function(nm) {
 }))
 write_csv(alpha,"AI_Cronbach_Alpha.csv")
 # HTMT/HTMT2 diagnostics are retained as returned by semTools; failures are logged.
-htmt1 <- capture_fit(function() semTools::htmt(model8,data=dat,ordered=items))
+htmt1 <- capture_fit(function() semTools::htmt(model8,data=dat,ordered=items,htmt2=FALSE))
 htmt2 <- capture_fit(function() semTools::htmt(model8,data=dat,ordered=items,htmt2=TRUE))
 if (is.na(htmt1$error)) {
   write_csv(as.data.frame(as.table(as.matrix(htmt1$object))),"AI_HTMT.csv")
